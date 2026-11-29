@@ -1,0 +1,1 @@
+{"description":"Convert STL files into pen-plotter paths, fully in the browser","engines":{"node":">=20"},"name":"stl-to-plotter","private":true,"scripts":{"smoke":"node tests/smoke.mjs --root . --port 8931 --label \"local split build\"","test":"node --test tests/*.test.mjs"},"type":"module","version":"1.0.0"}
