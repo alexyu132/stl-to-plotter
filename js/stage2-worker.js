@@ -13,7 +13,7 @@
 //   out {type:"error", gen, message}
 import { viewTransform } from "./camera.js";
 import { buildDepthBuffer, classifyEdges } from "./hlr.js";
-import { shadeFaces } from "./shading.js";
+import { shadeFaces, recolourPaths } from "./shading.js";
 import { cleanupGroup, pathStats } from "./cleanup.js";
 import { toPaperSeg } from "./paper.js";
 
@@ -41,7 +41,7 @@ async function runJob(msg) {
   var DB = await buildDepthBuffer(M, V, msg.paperScale, { cam: cam, tick: tick, isCancelled: function () { return gen !== latestGen; } });
   if (!DB || gen !== latestGen) return;
   var res = await classifyEdges(M, V, DB, msg.scale, { cam: cam, hlr: !!msg.hlr, tick: tick, isCancelled: function () { return gen !== latestGen; },
-    shading: msg.shading || "off", tools: msg.tools || null, penFor: msg.penFor || null });
+    shading: msg.shading || "single", tools: msg.tools || null, penFor: msg.penFor || null });
   if (!res || gen !== latestGen) return;
   var fitC = msg.fitC, s = msg.scale;
   var rawPaper = { silhouette: [], feature: [], boundary: [], hidden: [], shade: [] };
@@ -72,6 +72,16 @@ async function runJob(msg) {
     finalPaths[g] = cleanupGroup(rawPaper[g]);
     if (g !== "hidden") { var st = pathStats(finalPaths[g]); tot.paths += st.paths; tot.ink += st.ink; tot.lifts += st.lifts; tot.minutes += st.minutes; }
     await tick(); if (gen !== latestGen) return;
+  }
+  // Post-cleanup colour modes (direction / order) — see stage2.js.
+  if (msg.shading === "direction" || msg.shading === "order") {
+    finalPaths = recolourPaths(finalPaths, msg.shading, msg.tools || []);
+    tot = { paths: 0, ink: 0, lifts: 0, minutes: 0 };
+    for (var g2 of groups) {
+      if (g2 === "hidden") continue;
+      var st2 = pathStats(finalPaths[g2]);
+      tot.paths += st2.paths; tot.ink += st2.ink; tot.lifts += st2.lifts; tot.minutes += st2.minutes;
+    }
   }
   self.postMessage({ type: "result", gen: gen, rawPaper: rawPaper, rawStats: rawStats,
                      finalPaths: finalPaths, finalStats: tot, ms: performance.now() - t0,

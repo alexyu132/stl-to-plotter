@@ -18,7 +18,7 @@ export function defaultCam(over = {}) {
 
 export { fitDistFor } from "../js/camera.js";
 
-export async function runPipeline(kind, camOver = {}, { hlr = true, margin = 5, shading = "off", tools = null, penFor = null, partInfo = null } = {}) {
+export async function runPipeline(kind, camOver = {}, { hlr = true, margin = 5, shading = "single", tools = null, penFor = null, partInfo = null } = {}) {
   const model = prepareModel(kind, sampleModel(kind).tris, partInfo);
   const cam = defaultCam(camOver);
   const fitDist = fitDistFor(model, cam.fov);

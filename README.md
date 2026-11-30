@@ -44,11 +44,23 @@ stroke) with **Download SVG**.
   (T0–T7). The tool list persists in `localStorage` (`Reset tools`
   restores the defaults).
 - **Shading** (in the Hidden-line removal panel) colours the drawing beyond
-  the per-category pens, ported from the Plotter Geometry Generator's 3D
-  Surface and Shaded Hatch patterns — no extra sliders, the angle and
-  spacing are the generator's defaults:
-  - **Depth** — every visible edge takes a tone pen by camera depth, front
-    darkest (sky → lime → turquoise → blue → pink → violet → red → black).
+  the per-category pens — the four colour modes from the Plotter Geometry
+  Generator's 3D model mode, plus Shaded Hatch and Part colours. No extra
+  sliders; the hatch angle and spacing are the generator's defaults:
+  - **Single** — one pen per line type, the category pens.
+  - **By direction** — each line takes the hue-wheel pen for its mean
+    stroke angle on the sheet. The generator separates surface3d's u/v
+    families instead; an STL has no u/v families, so this is the
+    generator's generic stroke-angle rule (doubled-angle mean, so a line
+    and its reverse agree; the π/0 boundary is snapped so the same line
+    can't flip bands with the chaining direction).
+  - **By position** — every visible edge takes a tone pen by camera depth,
+    front darkest (sky → lime → turquoise → blue → pink → violet → red →
+    black). Direction and order are applied to finished paths after
+    cleanup; position and part colours tag segments during HLR.
+  - **By order** — the drawing is walked in order and split at 8
+    equal-ink band boundaries, each band taking the next gradient pen
+    (black → blue → turquoise → sky → lime → red → pink → violet).
   - **Light hatch** — each visible face is hatched at −38° with the line
     spacing set by a Lambert tone (light from the upper left), lines
     clipped to the face's visible region; each line takes its tone pen.
@@ -112,7 +124,7 @@ puppeteer, which lives outside the repo at `~/workspace/tools/pptr` —
 | `js/geometry.js` | Model preparation: bbox/centre/radius, welded vertices, unique edges. |
 | `js/camera.js` | Camera basis, orbit, projection, `fitDistFor`. |
 | `js/hlr.js` | Depth buffer + edge classification (hidden-line removal). Shared by the main thread and the worker. |
-| `js/shading.js` | Shading modes: tone pens (depth), Lambert hatch, part colours (OKLab nearest pen). Pure functions; shared by the main thread and the worker. |
+| `js/shading.js` | Shading modes: the generator's four 3D colour modes (single / direction / position / order), Lambert hatch, part colours (OKLab nearest pen). Pure functions; shared by the main thread and the worker. |
 | `js/cleanup.js` | 2D cleanup: weld, chain, collinear merge, RDP, near-duplicate merge, stats. |
 | `js/paper.js` | Paper transform + fit (reference-distance fit — the perspective-zoom fix), display-only orientation projection. |
 | `js/export.js` | Layered SVG export from the tool list. |

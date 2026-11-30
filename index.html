@@ -84,13 +84,15 @@
           <div class="row">
             <label for="shadingSel">Shading</label>
             <select id="shadingSel">
-              <option value="off">Off</option>
-              <option value="depth">Depth — front darkest</option>
+              <option value="single">Single — one pen</option>
+              <option value="direction">By direction — stroke angle</option>
+              <option value="position">By position — depth, front darkest</option>
+              <option value="order">By order — along the drawing</option>
               <option value="hatch">Light hatch — shaded faces</option>
               <option value="part">Part colours — one pen per part</option>
             </select>
           </div>
-          <div class="row"><span class="hint">Depth and hatch use the light-to-dark tone pens; part colours match each part's colour to the nearest pen. Ported from the Plotter Geometry Generator's 3D Surface and Shaded Hatch.</span></div>
+          <div class="row"><span class="hint">The four colour modes from the Plotter Geometry Generator's 3D model mode: direction colours each line by its mean angle on the sheet, position shades by depth (front darkest), order runs through the drawing splitting at 8 equal-ink bands. Hatch shades faces with lines; part colours match each part's colour to the nearest pen.</span></div>
           <div class="row"><span class="hint" id="hlrCounts">—</span></div>
         </section>
 

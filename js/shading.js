@@ -1,15 +1,22 @@
 // Shading modes, ported from the Plotter Geometry Generator's 3D Surface
-// and Shaded Hatch patterns (see plotter-geometry-generator/index.html).
+// colour modes (see plotter-geometry-generator/index.html) and its Shaded
+// Hatch pattern.
 //
-// The generator colours 3D wireframes two ways: "By position colours by
-// depth, front darkest" (each stroke carries a normalised depth, mapped
-// through the light-to-dark tone pens) and the hatch pattern places lines
-// by integrating a darkness field, so lines pack tight in the shadows and
-// spread out in the lights, each line coloured by its tone band.
-//
-// This module is the same idea applied to real STL geometry:
-//   - depth: every visible edge is coloured by its camera depth, front
-//     darkest, through the same tone pens.
+// The generator's 3D-model mode colours its wireframe four ways, and the
+// STL tool offers the same four, plus the hatch and the part colours:
+//   - single: one pen per line type, the category pens (the generator's
+//     "Single — pen slots above").
+//   - direction: each line takes the pen for its mean stroke angle on the
+//     sheet, through the generator's hue wheel (WHEEL_PENS). The generator
+//     separates surface3d's u/v families instead; an STL has no u/v
+//     families, so this is the generator's generic stroke-angle rule
+//     (meanAngleBand, doubled-angle so a line and its reverse agree).
+//   - position: each visible edge takes a tone pen by camera depth, front
+//     darkest (the generator's "By position colours by depth, front
+//     darkest", through the light-to-dark TONE_PENS).
+//   - order: the drawing is walked in order and split at 8 equal-ink band
+//     boundaries, each band taking the next gradient pen (GRADIENT_PENS),
+//     exactly the generator's colourByOrder.
 //   - hatch: each visible face is hatched at the generator's angle and
 //     spacing, with the line density driven by a Lambert tone (the face
 //     normal dotted with a light from the upper left, same formula as the
@@ -27,7 +34,14 @@ import { clamp } from "./vec.js";
 // turquoise, blue, pink, violet, red, black), as tool ids.
 export const TONE_TOOL_IDS = ["T3", "T4", "T5", "T6", "T2", "T7", "T1", "T0"];
 
-export const SHADING_MODES = ["off", "depth", "hatch", "part"];
+// The generator's GRADIENT_PENS (black → blue → turquoise → sky → lime →
+// red → pink → violet), as tool ids — the pens By order walks through.
+export const GRADIENT_TOOL_IDS = ["T0", "T6", "T5", "T3", "T4", "T1", "T2", "T7"];
+
+// The generator's WHEEL_PENS (hue wheel for direction), as tool ids.
+export const WHEEL_TOOL_IDS = ["T1", "T4", "T5", "T3", "T6", "T7", "T2", "T0"];
+
+export const SHADING_MODES = ["single", "direction", "position", "order", "hatch", "part"];
 
 // Hatch constants, the geometry generator's Shaded Hatch defaults.
 export const HATCH_ANGLE_DEG = -38;
@@ -46,22 +60,29 @@ export function bandIdx(t) {
   return clamp(Math.floor(clamp(t, 0, 1) * 8), 0, 7);
 }
 
-// The tool for a tone 0..1 (1 = darkest). Prefers the band's own tool;
-// when that tool is missing or disabled, takes the nearest band (darker
-// first, then lighter) with an enabled tool; falls back to the first tool.
-export function toneToolFor(tools, t) {
+// The tool for a band 0..7 of a pen sequence (light-to-dark tone,
+// gradient, or hue wheel). Prefers the band's own tool; when that tool
+// is missing or disabled, takes the nearest band (forward first, then
+// backward, as the generator's nearestSeqPen does); falls back to the
+// first enabled tool.
+export function seqToolFor(tools, seq, band) {
   if (!tools || !tools.length) return null;
-  var band = bandIdx(t);
+  var b = clamp(band, 0, 7);
   for (var d = 0; d < 8; d++) {
     for (var k = 0; k < 2; k++) {
-      var b = d === 0 ? band : (k === 0 ? band + d : band - d);
-      if (b < 0 || b > 7) continue;
-      var tool = tools.find(function (x) { return x.id === TONE_TOOL_IDS[b]; });
+      var bb = d === 0 ? b : (k === 0 ? b + d : b - d);
+      if (bb < 0 || bb > 7) continue;
+      var tool = tools.find(function (x) { return x.id === seq[bb]; });
       if (tool && tool.enabled !== false) return tool.id;
     }
   }
   var any = tools.find(function (x) { return x.enabled !== false; });
   return (any || tools[0]).id;
+}
+
+// The tool for a tone 0..1 (1 = darkest): the tone sequence's band.
+export function toneToolFor(tools, t) {
+  return seqToolFor(tools, TONE_TOOL_IDS, bandIdx(t));
 }
 
 // Normalised depth tone: camera distance d in [dMin, dMax] -> tone 0..1,
@@ -118,8 +139,10 @@ export function partColorFromName(name) {
 // Resolve one outline segment's tool under a shading mode. `tone` is the
 // pre-normalised depth tone (1 = front/darkest); `partColor` the colour of
 // the segment's part, or null. `categoryTool` is the mode-off assignment.
+// Direction and order are applied to finished paths after cleanup (see
+// recolourPaths below), so they resolve to the category tool here.
 export function resolveSegmentTool(mode, tools, categoryTool, tone, partColor) {
-  if (mode === "depth") {
+  if (mode === "position") {
     var tt = toneToolFor(tools, tone);
     return tt || categoryTool;
   }
@@ -128,6 +151,114 @@ export function resolveSegmentTool(mode, tools, categoryTool, tone, partColor) {
     return pt || categoryTool;
   }
   return categoryTool;
+}
+
+/* ---------------- By direction / By order (post-cleanup) ----------------
+   These two modes work on finished paper paths, not on segments: a line's
+   mean angle and its place along the drawing only make sense once the
+   edges are chained into paths. */
+
+// Mean undirected direction of a polyline, as a band 0..7 — the
+// generator's meanAngleBand, verbatim: doubled-angle averaging, so a line
+// and its reverse agree, length-weighted.
+export function meanAngleBand(pts) {
+  var sx = 0, sy = 0;
+  for (var i = 1; i < pts.length; i++) {
+    var dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+    var l = Math.hypot(dx, dy);
+    if (l < 1e-9) continue;
+    var a = Math.atan2(dy, dx);
+    sx += Math.cos(2 * a) * l; sy += Math.sin(2 * a) * l;
+  }
+  var ang = 0.5 * Math.atan2(sy, sx);
+  if (ang < 0) ang += Math.PI;
+  // The doubled-angle mean is periodic in π, so an angle a hair below π
+  // is the same direction as 0 — a reversed horizontal line lands there
+  // (sin(2π) is -2.4e-16, not 0). Snap it, or the same line flips bands
+  // depending on which way cleanup chained it.
+  if (Math.PI - ang < 1e-9) ang = 0;
+  return bandIdx(ang / Math.PI);
+}
+
+// By direction: the hue-wheel pen for a path's mean angle on the sheet.
+export function directionToolFor(tools, pts) {
+  return seqToolFor(tools, WHEEL_TOOL_IDS, meanAngleBand(pts));
+}
+
+function pathLen(pts) {
+  var L = 0;
+  for (var i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  return L;
+}
+
+// By order: walk the visible paths in drawing order (silhouette, then
+// feature, then boundary), splitting any path that crosses one of the 8
+// equal-ink band boundaries at the exact interpolated point — the
+// generator's colourByOrder, applied to finished paths instead of
+// generated strokes. Every band change is a real pen change. Returns a
+// new finalPaths object; hidden and shade groups pass through untouched.
+export function orderColourPaths(finalPaths, tools) {
+  var groups = ["silhouette", "feature", "boundary"];
+  var entries = [];
+  groups.forEach(function (g) {
+    (finalPaths[g] || []).forEach(function (p) { entries.push({ group: g, pts: p }); });
+  });
+  var total = 0;
+  entries.forEach(function (e) { total += pathLen(e.pts); });
+  var out = {};
+  Object.keys(finalPaths).forEach(function (g) { out[g] = (finalPaths[g] || []).slice(); });
+  if (total <= 0 || !entries.length) return out;
+  groups.forEach(function (g) { out[g] = []; });
+  var band = total / 8, acc = 0;
+  function pushPiece(group, pts, b) {
+    var p = pts.slice();
+    p.tool = seqToolFor(tools, GRADIENT_TOOL_IDS, b);
+    out[group].push(p);
+  }
+  entries.forEach(function (e) {
+    var pts = e.pts;
+    if (pts.length < 2) { pushPiece(e.group, pts, Math.min(7, Math.floor(acc / band))); return; }
+    var curBand = Math.min(7, Math.floor(acc / band));
+    var cur = [pts[0]];
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1], b = pts[i];
+      var segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      var u = 0;
+      while (u < 1) {
+        var boundary = (curBand + 1) * band;
+        var room = boundary - acc;
+        var remain = segLen * (1 - u);
+        if (curBand === 7 || room >= remain) { cur.push(b); acc += remain; u = 1; }
+        else if (room <= 1e-9) {
+          if (cur.length > 1) pushPiece(e.group, cur, curBand);
+          cur = [cur[cur.length - 1]]; curBand++;
+        } else {
+          var u2 = u + room / segLen;
+          var mid = [a[0] + (b[0] - a[0]) * u2, a[1] + (b[1] - a[1]) * u2];
+          cur.push(mid);
+          pushPiece(e.group, cur, curBand);
+          cur = [mid]; acc = boundary; u = u2; curBand++;
+        }
+      }
+    }
+    if (cur.length > 1) pushPiece(e.group, cur, curBand);
+  });
+  return out;
+}
+
+// Apply a post-cleanup colour mode to finished paths. Direction recolours
+// each visible path by its mean angle; order re-splits them along the
+// drawing. Other modes pass through unchanged (single/position/part are
+// per-segment, hatch is its own group).
+export function recolourPaths(finalPaths, mode, tools) {
+  if (mode === "direction") {
+    ["silhouette", "feature", "boundary"].forEach(function (g) {
+      (finalPaths[g] || []).forEach(function (p) { p.tool = directionToolFor(tools, p); });
+    });
+    return finalPaths;
+  }
+  if (mode === "order") return orderColourPaths(finalPaths, tools);
+  return finalPaths;
 }
 
 /* ---------------- Lambert hatch (shadeFaces) ----------------

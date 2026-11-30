@@ -10,7 +10,7 @@ import { BED_W, BED_H } from "./constants.js";
 import { S, state } from "./state.js";
 import { viewTransform } from "./camera.js";
 import { buildDepthBuffer, classifyEdges } from "./hlr.js";
-import { shadeFaces } from "./shading.js";
+import { shadeFaces, recolourPaths } from "./shading.js";
 import { cleanupGroup, pathStats } from "./cleanup.js";
 import { computeFit, paperScaleFor, toPaperSeg, applyFit } from "./paper.js";
 
@@ -91,6 +91,19 @@ async function runCleanupAsync(gen) {
     if (g !== "hidden") { var st = pathStats(finalPaths[g]); tot.paths += st.paths; tot.ink += st.ink; tot.lifts += st.lifts; tot.minutes += st.minutes; }
     if (gen !== undefined && gen !== state.jobGen) return null;
     await tick(); // yield between groups so the UI never freezes mid-cleanup
+  }
+  // Colour modes that work on finished paths (direction: mean stroke
+  // angle; order: 8 equal-ink bands along the drawing) recolour after
+  // cleanup — see js/shading.js. Order splits paths, so the totals are
+  // recomputed from the recoloured paths.
+  if (S.shading === "direction" || S.shading === "order") {
+    finalPaths = recolourPaths(finalPaths, S.shading, packTools());
+    tot = { paths: 0, ink: 0, lifts: 0, minutes: 0 };
+    for (var g2 of groups) {
+      if (g2 === "hidden") continue;
+      var st2 = pathStats(finalPaths[g2]);
+      tot.paths += st2.paths; tot.ink += st2.ink; tot.lifts += st2.lifts; tot.minutes += st2.minutes;
+    }
   }
   return { finalPaths: finalPaths, finalStats: tot };
 }

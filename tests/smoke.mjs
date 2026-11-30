@@ -235,8 +235,9 @@ try {
   // 8. No console/page errors throughout.
   check("no console errors", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 
-  // 9. Shading modes: depth draws in several tone pens, hatch and part
-  // settle and download without errors.
+  // 9. Shading modes: position draws in several tone pens, direction and
+  // order draw in several wheel/gradient pens, hatch and part settle and
+  // download without errors.
   const penColors = ["#2c2d30", "#e42e2a", "#c65a93", "#08b1dc", "#7bae44", "#0497bd", "#2d4e9e", "#533c94"];
   const pensOnCanvas = () => page.evaluate((pens) => {
     const c = document.getElementById("view");
@@ -255,14 +256,24 @@ try {
     }
     return [...seen];
   }, penColors);
-  await page.select("#shadingSel", "depth");
-  await waitFor(settled, 30000, "depth stage-2");
-  const depthPens = await pensOnCanvas();
-  notes.push(`depth mode pens on canvas: ${depthPens.join(", ")}`);
-  check("depth shading draws in several tone pens", depthPens.length >= 2, depthPens.join(", "));
+  await page.select("#shadingSel", "position");
+  await waitFor(settled, 30000, "position stage-2");
+  const positionPens = await pensOnCanvas();
+  notes.push(`position mode pens on canvas: ${positionPens.join(", ")}`);
+  check("position shading draws in several tone pens", positionPens.length >= 2, positionPens.join(", "));
   await page.click("#downloadBtn");
   await sleep(500);
-  check("download works in depth mode", /Saved .* KB SVG/.test(await page.evaluate(() => document.getElementById("dlMsg").textContent)));
+  check("download works in position mode", /Saved .* KB SVG/.test(await page.evaluate(() => document.getElementById("dlMsg").textContent)));
+  await page.select("#shadingSel", "direction");
+  await waitFor(settled, 30000, "direction stage-2");
+  const directionPens = await pensOnCanvas();
+  notes.push(`direction mode pens on canvas: ${directionPens.join(", ")}`);
+  check("direction shading draws in several wheel pens", directionPens.length >= 2, directionPens.join(", "));
+  await page.select("#shadingSel", "order");
+  await waitFor(settled, 30000, "order stage-2");
+  const orderPens = await pensOnCanvas();
+  notes.push(`order mode pens on canvas: ${orderPens.join(", ")}`);
+  check("order shading draws in several gradient pens", orderPens.length >= 2, orderPens.join(", "));
   await page.select("#shadingSel", "hatch");
   await waitFor(settled, 30000, "hatch stage-2");
   const hatchStats = await statsText();

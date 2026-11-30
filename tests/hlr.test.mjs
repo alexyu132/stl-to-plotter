@@ -62,18 +62,18 @@ test("ortho zoom-out halves the ink too (pre-existing behaviour, unchanged)", as
   assert.ok(near(ratio, 0.5, 0.01), `ink ratio ${ratio}`);
 });
 
-test("shading off: segments stay untagged (4 elements)", async () => {
+test("shading single: segments stay untagged (4 elements)", async () => {
   const r = await runPipeline("cube");
   for (const g of ["silhouette", "feature", "boundary"]) {
     for (const seg of r.rawPaper[g]) assert.equal(seg.length, 4);
   }
 });
 
-test("depth shading tags visible segments with tone pens, front darkest", async () => {
+test("position shading tags visible segments with tone pens, front darkest", async () => {
   const r = await runPipeline("cube", {}, {
-    shading: "depth", tools: defaultTools(), penFor: defaultPenFor(),
+    shading: "position", tools: defaultTools(), penFor: defaultPenFor(),
   });
-  // Same segments and ink as the off baseline: tagging must not change
+  // Same segments and ink as the single baseline: tagging must not change
   // the drawing. Paths go 3 -> 4 because a chain splits where the tone
   // changes pen (a path draws in one pen).
   assert.equal(r.visSegs, 9);

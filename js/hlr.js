@@ -91,9 +91,11 @@ export async function classifyEdges(model, V, DB, paperScale, opts) {
   // Shading: when the caller passes tools + penFor, every visible segment
   // carries its resolved tool id as a 5th element (see shading.js). The
   // depth range comes from the per-vertex camera distances (V.sd).
-  var shading = opts.shading || "off";
+  // Only position (depth) and part colour tag segments; direction and
+  // order work on finished paths after cleanup, and single tags nothing.
+  var shading = opts.shading || "single";
   var tools = opts.tools || null, penFor = opts.penFor || null;
-  var tagSegs = !!(tools && penFor && shading !== "off");
+  var tagSegs = !!(tools && penFor && (shading === "position" || shading === "part"));
   var dMin = Infinity, dMax = -Infinity;
   if (tagSegs) {
     for (var di = 0; di < V.sd.length; di++) {
@@ -131,7 +133,7 @@ export async function classifyEdges(model, V, DB, paperScale, opts) {
       var catTool = toolFor(tools, penFor, type);
       var catId = catTool ? catTool.id : (tools[0] && tools[0].id);
       var tone = 0.5, partColor = null;
-      if (shading === "depth") tone = depthTone((V.sd[a] + V.sd[b]) / 2, dMin, dMax);
+      if (shading === "position") tone = depthTone((V.sd[a] + V.sd[b]) / 2, dMin, dMax);
       if (shading === "part" && model.facePart && model.parts) {
         var ff = (V.facing[f1] > 0) ? f1 : ((f2 >= 0 && V.facing[f2] > 0) ? f2 : f1);
         var pi = model.facePart[ff];
