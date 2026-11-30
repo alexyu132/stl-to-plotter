@@ -11,6 +11,7 @@ import { paperScaleFor, displayDeltaToPaper } from "./paper.js";
 import { parseSTL, sampleModel } from "./stl.js";
 import { prepareModel } from "./geometry.js";
 import { buildSVG } from "./export.js";
+import { partColorFromName } from "./shading.js";
 import { render, renderFast, renderPaths, updateReadout, updateStats, fmt, sizeCanvas, stagePpm } from "./render.js";
 import { computePaper, cancelStage2Worker } from "./stage2.js";
 import {
@@ -203,6 +204,7 @@ $("orientPortrait").addEventListener("click", function () { setOrientation("port
 $("orientLandscape").addEventListener("click", function () { setOrientation("landscape"); });
 $("hlrChk").addEventListener("change", function () { S.hlr = this.checked; scheduleRecompute(30); });
 $("showHiddenChk").addEventListener("change", function () { S.showHidden = this.checked; render(); });
+$("shadingSel").addEventListener("change", function () { S.shading = this.value; scheduleRecompute(30); });
 
 /* ---- configurable tools ---- */
 function persistTools() { saveTools(localStorage, state.tools, S.penFor); }
@@ -289,8 +291,8 @@ $("downloadBtn").addEventListener("click", function () {
   $("dlMsg").textContent = "Saved " + fmt(new Blob([svg]).size / 1024, 1) + " KB SVG.";
 });
 /* ============================ model loading =========================== */
-function loadModel(name, tris) {
-  state.model = prepareModel(name, tris);
+function loadModel(name, tris, partInfo) {
+  state.model = prepareModel(name, tris, partInfo);
   $("modelName").textContent = name;
   state.fitDist = fitDistFor(state.model, state.cam.fov);
   state.cam.target = state.model.center.slice();
@@ -311,7 +313,7 @@ document.querySelectorAll("[data-sample]").forEach(function (btn) {
 });
 $("pickBtn").addEventListener("click", function () { $("fileInput").click(); });
 $("fileInput").addEventListener("change", function () {
-  if (this.files && this.files[0]) readFile(this.files[0]);
+  if (this.files && this.files.length) readFiles(Array.prototype.slice.call(this.files));
   this.value = "";
 });
 function readFile(file) {
@@ -320,11 +322,37 @@ function readFile(file) {
     catch (e) { $("modelName").textContent = "Could not load " + file.name + ": " + e.message; }
   });
 }
+// Several .stl files at once load as one multi-part model: the triangles
+// are concatenated and each triangle remembers its file, so the "Part
+// colours" shading mode can colour each part by the colour in its file
+// name (Mini Skyline names parts "... - XXXXXX.stl").
+function readFiles(files) {
+  var stlFiles = files.filter(function (f) { return /\.stl$/i.test(f.name); });
+  if (!stlFiles.length) { $("modelName").textContent = "No .stl files in that selection."; return; }
+  if (stlFiles.length === 1) { readFile(stlFiles[0]); return; }
+  Promise.all(stlFiles.map(function (f) { return f.arrayBuffer().then(function (buf) { return { name: f.name, tris: parseSTL(buf) }; }); }))
+    .then(function (parsed) {
+      var total = 0;
+      parsed.forEach(function (p) { total += p.tris.length / 9; });
+      var tris = new Float32Array(total * 9);
+      var facePart = new Int32Array(total);
+      var parts = parsed.map(function (p) { return { name: p.name, color: partColorFromName(p.name) }; });
+      var o = 0, ti = 0;
+      parsed.forEach(function (p, pi) {
+        tris.set(p.tris, o); o += p.tris.length;
+        var n = p.tris.length / 9;
+        for (var i = 0; i < n; i++) facePart[ti++] = pi;
+      });
+      var base = parsed[0].name.replace(/\.stl$/i, "");
+      loadModel(base + " + " + (parsed.length - 1) + " more parts", tris, { facePart: facePart, parts: parts });
+    })
+    .catch(function (e) { $("modelName").textContent = "Could not load those files: " + e.message; });
+}
 ["dragenter", "dragover"].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); $("app").classList.add("dropping"); }); });
 ["dragleave", "drop"].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); if (ev === "drop" || !e.relatedTarget) $("app").classList.remove("dropping"); }); });
 document.addEventListener("drop", function (e) {
-  var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f) readFile(f);
+  var fs = e.dataTransfer && e.dataTransfer.files;
+  if (fs && fs.length) readFiles(Array.prototype.slice.call(fs));
 });
 /* ========================= canvas interaction ========================= */
 var drag = null;
@@ -385,6 +413,7 @@ export function initApp() {
   $("marginR").value = S.margin; $("marginN").value = S.margin;
   $("hlrChk").checked = S.hlr;
   $("showHiddenChk").checked = S.showHidden;
+  $("shadingSel").value = S.shading;
   // Restore the persisted tool list (defaults when nothing valid stored).
   var stored = null;
   try { stored = loadTools(localStorage); } catch (e) { stored = null; }

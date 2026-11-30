@@ -5,6 +5,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runPipeline, defaultCam, fitDistFor } from "./helpers.mjs";
+import { defaultTools, defaultPenFor } from "../js/tools.js";
+import { TONE_TOOL_IDS } from "../js/shading.js";
 
 const near = (a, b, eps) => Math.abs(a - b) < eps;
 
@@ -58,4 +60,54 @@ test("ortho zoom-out halves the ink too (pre-existing behaviour, unchanged)", as
   const far = await runPipeline("cube", { ortho: true, dist: fitDist * 2 });
   const ratio = far.totInk / near1.totInk;
   assert.ok(near(ratio, 0.5, 0.01), `ink ratio ${ratio}`);
+});
+
+test("shading off: segments stay untagged (4 elements)", async () => {
+  const r = await runPipeline("cube");
+  for (const g of ["silhouette", "feature", "boundary"]) {
+    for (const seg of r.rawPaper[g]) assert.equal(seg.length, 4);
+  }
+});
+
+test("depth shading tags visible segments with tone pens, front darkest", async () => {
+  const r = await runPipeline("cube", {}, {
+    shading: "depth", tools: defaultTools(), penFor: defaultPenFor(),
+  });
+  // Same segments and ink as the off baseline: tagging must not change
+  // the drawing. Paths go 3 -> 4 because a chain splits where the tone
+  // changes pen (a path draws in one pen).
+  assert.equal(r.visSegs, 9);
+  assert.ok(near(r.totInk, 536.08, 0.5), `ink ${r.totInk}`);
+  assert.equal(r.totPaths, 4);
+  const toolsUsed = new Set();
+  for (const g of ["silhouette", "feature", "boundary"]) {
+    for (const seg of r.rawPaper[g]) {
+      assert.equal(seg.length, 5, "tagged segment");
+      assert.ok(TONE_TOOL_IDS.includes(seg[4]), `tool ${seg[4]} is a tone pen`);
+      toolsUsed.add(seg[4]);
+    }
+    for (const p of r.finalPaths[g]) assert.ok(p.tool, "path carries its tool");
+  }
+  assert.ok(toolsUsed.size >= 2, `depth spans tones: ${[...toolsUsed]}`);
+  assert.ok(toolsUsed.has("T0") || toolsUsed.has("T1"), "nearest edges are darkest");
+});
+
+test("part shading tags segments by their part's nearest pen", async () => {
+  const partInfo = {
+    facePart: new Int32Array(12).map((_, i) => (i < 6 ? 0 : 1)),
+    parts: [
+      { name: "Buildings - E2725B.stl", color: "#e2725b" },
+      { name: "Water - 0064FF.stl", color: "#0064ff" },
+    ],
+  };
+  const r = await runPipeline("cube", {}, {
+    shading: "part", tools: defaultTools(), penFor: defaultPenFor(), partInfo,
+  });
+  assert.equal(r.visSegs, 9);
+  for (const g of ["silhouette", "feature", "boundary"]) {
+    for (const seg of r.rawPaper[g]) {
+      assert.equal(seg.length, 5);
+      assert.ok(seg[4] === "T1" || seg[4] === "T6", `part tool ${seg[4]}`);
+    }
+  }
 });

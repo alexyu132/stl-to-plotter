@@ -56,3 +56,32 @@ test("hidden layer is omitted when showHidden is off or empty", () => {
 test("export is deterministic", () => {
   assert.equal(buildSVG(PATHS, OPTS), buildSVG(PATHS, OPTS));
 });
+
+test("a path's own tool wins over its category assignment", () => {
+  const paths = {
+    silhouette: [[[10, 10], [50, 10]]],
+    feature: [],
+    boundary: [],
+    hidden: [],
+  };
+  paths.silhouette[0].tool = "T3"; // category says T0, the path says sky blue
+  const svg = buildSVG(paths, OPTS);
+  assert.ok(svg.includes('<g id="T3"'), "sky layer exists");
+  assert.ok(!svg.includes('<g id="T0"'), "no black layer");
+  assert.ok(svg.includes('stroke="#08b1dc"'));
+});
+
+test("shade paths export under their own tools (no penFor.shade entry)", () => {
+  const paths = {
+    silhouette: [],
+    feature: [],
+    boundary: [],
+    hidden: [],
+    shade: [[[10, 10], [50, 10]], [[10, 20], [50, 20]]],
+  };
+  paths.shade[0].tool = "T3";
+  paths.shade[1].tool = "T0";
+  const svg = buildSVG(paths, OPTS);
+  const ids = [...svg.matchAll(/<g id="(T\d)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids, ["T0", "T3"]);
+});

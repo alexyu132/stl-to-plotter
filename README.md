@@ -43,6 +43,22 @@ stroke) with **Download SVG**.
   tool list's colours. Defaults are the 8 BIC Cristal Xtra Bold pens
   (T0–T7). The tool list persists in `localStorage` (`Reset tools`
   restores the defaults).
+- **Shading** (in the Hidden-line removal panel) colours the drawing beyond
+  the per-category pens, ported from the Plotter Geometry Generator's 3D
+  Surface and Shaded Hatch patterns — no extra sliders, the angle and
+  spacing are the generator's defaults:
+  - **Depth** — every visible edge takes a tone pen by camera depth, front
+    darkest (sky → lime → turquoise → blue → pink → violet → red → black).
+  - **Light hatch** — each visible face is hatched at −38° with the line
+    spacing set by a Lambert tone (light from the upper left), lines
+    clipped to the face's visible region; each line takes its tone pen.
+  - **Part colours** — each part of a multi-part model takes the pen
+    nearest its colour (OKLab distance, the same metric color-plotter
+    uses for SVG import). Load several .stl files at once (Open or drag
+    & drop) to make a multi-part model; Mini Skyline exports one .stl
+    per part with the colour in the file name (`... - E2725B.stl`), which
+    is read automatically. A single-part model falls back to the category
+    pens in this mode.
 
 ## Run locally
 
@@ -65,17 +81,20 @@ npm run smoke   # browser smoke test (needs puppeteer, see below)
 input), model preparation / edge dedup, camera projection math, paper
 transform + fit (including the perspective-zoom fix and the display-only
 orientation), the 2D cleanup pipeline, SVG export structure, configurable
-tools, and the HLR pipeline end-to-end against the browser baseline
+tools, shading modes (tone bands, OKLab nearest pen, Lambert hatch, part
+colours), and the HLR pipeline end-to-end against the browser baseline
 numbers (cube 9 → 3 paths / 536 mm ink, sphere 113 → 12 / 1,033 mm).
 
 The smoke test (`tests/smoke.mjs`) serves the repo over local HTTP and
 drives it in headless Chrome: load with no console errors, cube/sphere
 stage-2 stats, SVG download, perspective zoom shrinking the drawing
 (ratio ~0.5 at 2× distance), ortho zoom, the tools UI flow (add / recolour /
-remove / reset), and the orientation checks (no recompute on toggle,
+remove / reset), the orientation checks (no recompute on toggle,
 identical stats, bed label still 118 × 140, landscape pixels matching the
-portrait pixels rotated 90°). It needs puppeteer, which lives outside the
-repo at `~/workspace/tools/pptr` — `npm run smoke` uses that copy.
+portrait pixels rotated 90°), and the shading modes (depth draws in several
+tone pens on the canvas, hatch and part settle and download). It needs
+puppeteer, which lives outside the repo at `~/workspace/tools/pptr` —
+`npm run smoke` uses that copy.
 
 ## File layout
 
@@ -93,6 +112,7 @@ repo at `~/workspace/tools/pptr` — `npm run smoke` uses that copy.
 | `js/geometry.js` | Model preparation: bbox/centre/radius, welded vertices, unique edges. |
 | `js/camera.js` | Camera basis, orbit, projection, `fitDistFor`. |
 | `js/hlr.js` | Depth buffer + edge classification (hidden-line removal). Shared by the main thread and the worker. |
+| `js/shading.js` | Shading modes: tone pens (depth), Lambert hatch, part colours (OKLab nearest pen). Pure functions; shared by the main thread and the worker. |
 | `js/cleanup.js` | 2D cleanup: weld, chain, collinear merge, RDP, near-duplicate merge, stats. |
 | `js/paper.js` | Paper transform + fit (reference-distance fit — the perspective-zoom fix), display-only orientation projection. |
 | `js/export.js` | Layered SVG export from the tool list. |

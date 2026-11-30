@@ -9,6 +9,7 @@ import { defaultTools, defaultPenFor } from "./tools.js";
 export const S = {
   hlr: true, showHidden: true, margin: 5, orient: "portrait",
   snap: false, autoFitScale: true,
+  shading: "off", // off | depth | hatch | part (see js/shading.js)
   penFor: defaultPenFor(),
 };
 

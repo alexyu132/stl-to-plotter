@@ -15,8 +15,8 @@
           <h2>Model</h2>
           <div class="topbar">
             <button id="pickBtn" class="primary">Open STL…</button>
-            <input type="file" id="fileInput" accept=".stl" hidden />
-            <span class="hint">or drag &amp; drop a .stl anywhere</span>
+            <input type="file" id="fileInput" accept=".stl" multiple hidden />
+            <span class="hint">or drag &amp; drop .stl files anywhere — several at once loads them as one multi-part model</span>
           </div>
           <div class="row" id="samples">
             <span class="hint">Samples:</span>
@@ -81,6 +81,16 @@
             <label class="chk"><input type="checkbox" id="hlrChk" checked /> Hidden-line removal</label>
             <label class="chk"><input type="checkbox" id="showHiddenChk" /> Show hidden lines</label>
           </div>
+          <div class="row">
+            <label for="shadingSel">Shading</label>
+            <select id="shadingSel">
+              <option value="off">Off</option>
+              <option value="depth">Depth — front darkest</option>
+              <option value="hatch">Light hatch — shaded faces</option>
+              <option value="part">Part colours — one pen per part</option>
+            </select>
+          </div>
+          <div class="row"><span class="hint">Depth and hatch use the light-to-dark tone pens; part colours match each part's colour to the nearest pen. Ported from the Plotter Geometry Generator's 3D Surface and Shaded Hatch.</span></div>
           <div class="row"><span class="hint" id="hlrCounts">—</span></div>
         </section>
 

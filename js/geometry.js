@@ -3,12 +3,25 @@
 // stage-1 preview edge subsets. Pure function over a Float32Array of
 // triangles. (Moved verbatim from the original single-file build; the
 // packed edge arrays are new — the HLR code used to build them per job.)
+//
+// `partInfo` (optional) carries multi-part identity for the "Part colours"
+// shading mode: { facePart: Int32Array (triangle -> part index, -1 = none),
+// parts: [{ name, color }] }. Single-file loads omit it and get one
+// colourless part; the HLR code then falls back to the category tool.
 import { DEG } from "./constants.js";
 import { vsub, vcross, vnorm } from "./vec.js";
 
 /* ========================= model preparation ========================== */
-export function prepareModel(name, tris){
+export function prepareModel(name, tris, partInfo){
   var n = tris.length/9, i, j;
+  var facePart = null, parts = null;
+  if (partInfo && partInfo.facePart && partInfo.parts) {
+    facePart = partInfo.facePart;
+    parts = partInfo.parts;
+  } else {
+    facePart = new Int32Array(n).fill(-1);
+    parts = [{ name: name, color: null }];
+  }
   var mn=[Infinity,Infinity,Infinity], mx=[-Infinity,-Infinity,-Infinity];
   for (i=0;i<tris.length;i++){ var a=i%3; if (tris[i]<mn[a]) mn[a]=tris[i]; if (tris[i]>mx[a]) mx[a]=tris[i]; }
   var center=[(mn[0]+mx[0])/2,(mn[1]+mx[1])/2,(mn[2]+mx[2])/2];
@@ -97,5 +110,5 @@ export function prepareModel(name, tris){
   edgesFOff[edges.length]=totF;
   var edgesF=new Int32Array(totF);
   for (i=0;i<edges.length;i++){ var fs=edges[i].faces; for (var j=0;j<fs.length;j++) edgesF[edgesFOff[i]+j]=fs[j]; }
-  return { name:name, tris:tris, count:n, center:center, radius:radius, bboxMin:mn, bboxMax:mx, edges:edges, edgesA:edgesA, edgesB:edgesB, edgesFOff:edgesFOff, edgesF:edgesF, faceNormals:fn, faceCenters:fc, vpos:vpos, vid:vid, vcount:vcount, previewEdgesFull:fullEdges, previewEdgesLOD:lodEdges, previewLodVerts:lodVerts, previewUseLOD:(n>LOD_TRI), projX:new Float32Array(vcount), projY:new Float32Array(vcount) };
+  return { name:name, tris:tris, count:n, center:center, radius:radius, bboxMin:mn, bboxMax:mx, edges:edges, edgesA:edgesA, edgesB:edgesB, edgesFOff:edgesFOff, edgesF:edgesF, faceNormals:fn, faceCenters:fc, facePart:facePart, parts:parts, vpos:vpos, vid:vid, vcount:vcount, previewEdgesFull:fullEdges, previewEdgesLOD:lodEdges, previewLodVerts:lodVerts, previewUseLOD:(n>LOD_TRI), projX:new Float32Array(vcount), projY:new Float32Array(vcount) };
 }

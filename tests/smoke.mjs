@@ -234,6 +234,45 @@ try {
 
   // 8. No console/page errors throughout.
   check("no console errors", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
+
+  // 9. Shading modes: depth draws in several tone pens, hatch and part
+  // settle and download without errors.
+  const penColors = ["#2c2d30", "#e42e2a", "#c65a93", "#08b1dc", "#7bae44", "#0497bd", "#2d4e9e", "#533c94"];
+  const pensOnCanvas = () => page.evaluate((pens) => {
+    const c = document.getElementById("view");
+    const ctx = c.getContext("2d");
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    const seen = new Set();
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (lum >= 160) continue;
+      for (let k = 0; k < pens.length; k++) {
+        const pr = parseInt(pens[k].slice(1, 3), 16), pg = parseInt(pens[k].slice(3, 5), 16), pb = parseInt(pens[k].slice(5, 7), 16);
+        const dd = (r - pr) * (r - pr) + (g - pg) * (g - pg) + (b - pb) * (b - pb);
+        if (dd < 1600) { seen.add(pens[k]); break; }
+      }
+    }
+    return [...seen];
+  }, penColors);
+  await page.select("#shadingSel", "depth");
+  await waitFor(settled, 30000, "depth stage-2");
+  const depthPens = await pensOnCanvas();
+  notes.push(`depth mode pens on canvas: ${depthPens.join(", ")}`);
+  check("depth shading draws in several tone pens", depthPens.length >= 2, depthPens.join(", "));
+  await page.click("#downloadBtn");
+  await sleep(500);
+  check("download works in depth mode", /Saved .* KB SVG/.test(await page.evaluate(() => document.getElementById("dlMsg").textContent)));
+  await page.select("#shadingSel", "hatch");
+  await waitFor(settled, 30000, "hatch stage-2");
+  const hatchStats = await statsText();
+  notes.push(`hatch stats: ${hatchStats.replace(/\s+/g, " ").trim()}`);
+  check("hatch shading settles", hatchStats.includes("Paths"));
+  await page.select("#shadingSel", "part");
+  await waitFor(settled, 30000, "part stage-2");
+  const partStats = await statsText();
+  check("part shading settles (single-part model falls back to category pens)", partStats.includes("Paths"));
+  check("no console errors after shading modes", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (e) {
   console.log("FATAL", e.message);
   failures.push("fatal: " + e.message);

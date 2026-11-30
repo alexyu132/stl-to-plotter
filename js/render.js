@@ -9,7 +9,7 @@ import { BED_W, BED_H, STROKE_MM, DEG, DRAW_SPEED, LIFT_TIME } from "./constants
 import { S, state } from "./state.js";
 import { camBasis } from "./camera.js";
 import { computeFit, paperScaleFor, applyFit, displayDims } from "./paper.js";
-import { toolFor } from "./tools.js";
+import { toolFor, toolById } from "./tools.js";
 
 // Margin-guide rectangle colour (paper margin, both 2D canvases).
 var MARGIN_GUIDE = "rgba(120,110,80,0.35)";
@@ -277,24 +277,36 @@ export function renderPaths() {
   if (!state.finalPaths) { updateReadout(); return; }
   ctx.lineJoin = "round"; ctx.lineCap = "round";
   function drawGroup(g, dashed) {
-    var tool = toolFor(state.tools, S.penFor, g);
-    if (!tool || !tool.enabled) return;
-    ctx.strokeStyle = tool.color;
-    ctx.globalAlpha = dashed ? 0.75 : 1;
-    ctx.lineWidth = Math.max(STROKE_MM * ppm, 0.8);
-    ctx.setLineDash(dashed ? [5, 4] : []);
-    ctx.beginPath();
+    if (!state.finalPaths[g] || !state.finalPaths[g].length) return;
+    // Paths may carry a `.tool` from a shading mode; bucket by resolved
+    // tool so one category can draw in several pens.
+    var buckets = new Map();
     state.finalPaths[g].forEach(function (p) {
-      ctx.moveTo(p[0][0] * ppm, p[0][1] * ppm);
-      for (var i = 1; i < p.length; i++) ctx.lineTo(p[i][0] * ppm, p[i][1] * ppm);
+      var toolId = p.tool || S.penFor[g];
+      var tool = toolById(state.tools, toolId) || toolFor(state.tools, S.penFor, g);
+      if (!tool || !tool.enabled) return;
+      if (!buckets.has(tool.id)) buckets.set(tool.id, { tool: tool, paths: [] });
+      buckets.get(tool.id).paths.push(p);
     });
-    ctx.stroke();
+    buckets.forEach(function (bk) {
+      ctx.strokeStyle = bk.tool.color;
+      ctx.globalAlpha = dashed ? 0.75 : 1;
+      ctx.lineWidth = Math.max(STROKE_MM * ppm, 0.8);
+      ctx.setLineDash(dashed ? [5, 4] : []);
+      ctx.beginPath();
+      bk.paths.forEach(function (p) {
+        ctx.moveTo(p[0][0] * ppm, p[0][1] * ppm);
+        for (var i = 1; i < p.length; i++) ctx.lineTo(p[i][0] * ppm, p[i][1] * ppm);
+      });
+      ctx.stroke();
+    });
     ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
   if (S.showHidden) drawGroup("hidden", true);
   drawGroup("boundary", false);
   drawGroup("feature", false);
   drawGroup("silhouette", false);
+  drawGroup("shade", false);
   updateReadout();
 }
 export function fmt(n, d) { return n.toLocaleString("en-US", { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); }

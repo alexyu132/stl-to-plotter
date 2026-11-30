@@ -60,6 +60,31 @@ test("cleanupGroup of nothing is nothing", () => {
   assert.deepEqual(cleanupGroup([]), []);
 });
 
+test("cleanupGroup keeps a segment's tool on the built path", () => {
+  const paths = cleanupGroup([[0, 0, 10, 0, "T1"], [10, 0, 20, 0, "T1"]]);
+  assert.equal(paths.length, 1);
+  assert.equal(paths[0].tool, "T1");
+});
+
+test("cleanupGroup keeps different tools on separate paths", () => {
+  const paths = cleanupGroup([[0, 0, 10, 0, "T1"], [0, 1, 10, 1, "T3"]]);
+  assert.equal(paths.length, 2);
+  assert.deepEqual(paths.map((p) => p.tool).sort(), ["T1", "T3"]);
+});
+
+test("same geometry in two tools is two strokes, not a duplicate", () => {
+  const paths = cleanupGroup([[0, 0, 10, 0, "T1"], [10, 0, 0, 0, "T3"]]);
+  assert.equal(paths.length, 2);
+  assert.deepEqual(paths.map((p) => p.tool).sort(), ["T1", "T3"]);
+});
+
+test("mergeCollinear and rdp keep the path tool", () => {
+  const p = [[0, 0], [5, 0], [10, 0]];
+  p.tool = "T6";
+  assert.equal(mergeCollinear(p).tool, "T6");
+  assert.equal(rdp(p, 0.08).tool, "T6");
+});
+
 test("pathStats: ink is the polyline length, lifts equal path count", () => {
   const st = pathStats([[[0, 0], [3, 4]], [[0, 0], [0, 10]]]);
   assert.equal(st.paths, 2);

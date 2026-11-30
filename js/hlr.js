@@ -10,6 +10,8 @@
 // formatting and in the chunked tick/cancel checks.)
 import { PXMM, TOL_FRAC, DEG } from "./constants.js";
 import { clamp } from "./vec.js";
+import { toolFor } from "./tools.js";
+import { resolveSegmentTool, depthTone } from "./shading.js";
 
 /* ---------------- depth buffer (optimised rasteriser) ----------------
    Same coverage rule as the reference build (barycentric weights >= -1e-4 at
@@ -86,6 +88,19 @@ export async function classifyEdges(model, V, DB, paperScale, opts) {
   var dMinX = DB.minX, dMaxY = DB.maxY, dbsx = DB.bsx, dbsy = DB.bsy;
   var dist = opts.cam.dist, minD = dist * 0.05, ortho = opts.cam.ortho, focal = V.focal;
   var WX = V.wx, WY = V.wy, WZ = V.wz, SXA = V.sx, SYA = V.sy;
+  // Shading: when the caller passes tools + penFor, every visible segment
+  // carries its resolved tool id as a 5th element (see shading.js). The
+  // depth range comes from the per-vertex camera distances (V.sd).
+  var shading = opts.shading || "off";
+  var tools = opts.tools || null, penFor = opts.penFor || null;
+  var tagSegs = !!(tools && penFor && shading !== "off");
+  var dMin = Infinity, dMax = -Infinity;
+  if (tagSegs) {
+    for (var di = 0; di < V.sd.length; di++) {
+      if (V.sd[di] < dMin) dMin = V.sd[di];
+      if (V.sd[di] > dMax) dMax = V.sd[di];
+    }
+  }
   for (var ei = 0; ei < ne; ei++) {
     if ((ei & 2047) === 2047) { await opts.tick(); if (opts.isCancelled()) return null; }
     var fo = eOff[ei], nf = eOff[ei + 1] - fo;
@@ -108,8 +123,25 @@ export async function classifyEdges(model, V, DB, paperScale, opts) {
     }
     var a = eA[ei], b = eB[ei];
     var paX = SXA[a], paY = SYA[a], pbX = SXA[b], pbY = SYA[b];
+    // This edge's tool under the active shading mode: depth from the
+    // endpoints' camera distances, part colour from the front-facing
+    // adjacent face. Hidden runs keep the category tool (dashed violet).
+    var segTool = null;
+    if (tagSegs) {
+      var catTool = toolFor(tools, penFor, type);
+      var catId = catTool ? catTool.id : (tools[0] && tools[0].id);
+      var tone = 0.5, partColor = null;
+      if (shading === "depth") tone = depthTone((V.sd[a] + V.sd[b]) / 2, dMin, dMax);
+      if (shading === "part" && model.facePart && model.parts) {
+        var ff = (V.facing[f1] > 0) ? f1 : ((f2 >= 0 && V.facing[f2] > 0) ? f2 : f1);
+        var pi = model.facePart[ff];
+        if (pi >= 0 && model.parts[pi]) partColor = model.parts[pi].color;
+      }
+      segTool = resolveSegmentTool(shading, tools, catId, tone, partColor);
+    }
     if (!opts.hlr) {
-      groups[type].push([paX, paY, pbX, pbY]);
+      if (segTool) groups[type].push([paX, paY, pbX, pbY, segTool]);
+      else groups[type].push([paX, paY, pbX, pbY]);
       counts.visible++;
       continue;
     }
@@ -152,7 +184,10 @@ export async function classifyEdges(model, V, DB, paperScale, opts) {
     for (i = 1; i <= ns + 1; i++) {
       if (i === ns + 1 || vis[i] !== vis[start]) {
         var seg = [psx[start], psy[start], psx[i - 1], psy[i - 1]];
-        if (vis[start]) { groups[type].push(seg); counts.visible++; }
+        if (vis[start]) {
+          if (segTool) seg.push(segTool);
+          groups[type].push(seg); counts.visible++;
+        }
         else { groups.hidden.push(seg); counts.hidden++; }
         start = i;
       }

@@ -49,10 +49,13 @@ export function paperScaleFor(cam, fitDist, curScale) {
   return curScale * zoom;
 }
 
-// One projected-space segment -> paper-mm segment.
+// One projected-space segment -> paper-mm segment. A 5th element (the
+// shading tool id, see hlr.js) rides along unchanged.
 export function toPaperSeg(seg, fitC, s) {
-  return [(seg[0] - fitC[0]) * s + BED_W / 2, BED_H / 2 - (seg[1] - fitC[1]) * s,
-          (seg[2] - fitC[0]) * s + BED_W / 2, BED_H / 2 - (seg[3] - fitC[1]) * s];
+  var out = [(seg[0] - fitC[0]) * s + BED_W / 2, BED_H / 2 - (seg[1] - fitC[1]) * s,
+             (seg[2] - fitC[0]) * s + BED_W / 2, BED_H / 2 - (seg[3] - fitC[1]) * s];
+  if (seg.length > 4) out.push(seg[4]);
+  return out;
 }
 
 // Display frame size (mm) for an orientation: landscape swaps the axes.

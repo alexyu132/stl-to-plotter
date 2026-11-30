@@ -18,8 +18,8 @@ export function defaultCam(over = {}) {
 
 export { fitDistFor } from "../js/camera.js";
 
-export async function runPipeline(kind, camOver = {}, { hlr = true, margin = 5 } = {}) {
-  const model = prepareModel(kind, sampleModel(kind).tris);
+export async function runPipeline(kind, camOver = {}, { hlr = true, margin = 5, shading = "off", tools = null, penFor = null, partInfo = null } = {}) {
+  const model = prepareModel(kind, sampleModel(kind).tris, partInfo);
   const cam = defaultCam(camOver);
   const fitDist = fitDistFor(model, cam.fov);
   if (camOver.dist === undefined) cam.dist = fitDist;
@@ -28,7 +28,7 @@ export async function runPipeline(kind, camOver = {}, { hlr = true, margin = 5 }
   const s = paperScaleFor(cam, fitDist, fit.fitScale);
   const V = viewTransform(model, cam);
   const DB = await buildDepthBuffer(model, V, fit.fitScale, { cam, tick, isCancelled: notCancelled });
-  const res = await classifyEdges(model, V, DB, s, { cam, hlr, tick, isCancelled: notCancelled });
+  const res = await classifyEdges(model, V, DB, s, { cam, hlr, tick, isCancelled: notCancelled, shading, tools, penFor });
   const rawPaper = { silhouette: [], feature: [], boundary: [], hidden: [] };
   let visSegs = 0, inkBefore = 0;
   for (const g of ["silhouette", "feature", "boundary", "hidden"]) {
@@ -46,5 +46,5 @@ export async function runPipeline(kind, camOver = {}, { hlr = true, margin = 5 }
     if (g !== "hidden") { totPaths += st.paths; totInk += st.ink; }
   }
   return { model, cam, fitDist, fit, scale: s, counts: res.counts, visSegs, hidSegs: res.counts.hidden,
-           inkBefore, rawPaper, finalPaths, totPaths, totInk };
+           inkBefore, rawPaper, finalPaths, totPaths, totInk, groups: res.groups };
 }

@@ -9,23 +9,41 @@ import { clamp, lerp } from "./vec.js";
 
 /* ---------------- 2D cleanup pipeline ---------------- */
 export function ptKey(x, y) { return Math.round(x * 1e4) + "_" + Math.round(y * 1e4); }
+// Segments may carry a 5th element, the shading tool id (see hlr.js).
+// chainSegments folds it into a `.tool` property on the built path: the
+// majority tool by segment length. Paths from untagged segments carry no
+// `.tool` and keep the category tool downstream.
 export function chainSegments(segs) {
   var adj = new Map();
   function reg(k, si, end) { if (!adj.has(k)) adj.set(k, []); adj.get(k).push([si, end]); }
   segs.forEach(function (sg, si) { reg(ptKey(sg[0], sg[1]), si, 0); reg(ptKey(sg[2], sg[3]), si, 1); });
   var used = new Uint8Array(segs.length), paths = [];
+  function toolOf(sg) { return sg.length > 4 ? sg[4] : null; }
   for (var si2 = 0; si2 < segs.length; si2++) {
     if (used[si2]) continue;
     used[si2] = 1;
     var sg = segs[si2];
     var path = [[sg[0], sg[1]], [sg[2], sg[3]]];
+    var pathTool = toolOf(sg);
+    var toolLen = new Map();
+    function addTool(t, len) { if (t != null) toolLen.set(t, (toolLen.get(t) || 0) + len); }
+    addTool(pathTool, Math.hypot(sg[2] - sg[0], sg[3] - sg[1]));
+    // A path draws in one pen: only segments of the path's own tool may
+    // join it. A different tool's segment stays for its own path, even
+    // when it shares an endpoint (e.g. the same edge in two pens).
+    function sameTool(cs) {
+      var t = toolOf(cs);
+      return t == null || pathTool == null || t === pathTool;
+    }
     var grown = true;
     while (grown) {
       grown = false;
       var tail = path[path.length - 1], lst = adj.get(ptKey(tail[0], tail[1])) || [];
       for (var j = 0; j < lst.length; j++) {
         var cand = lst[j]; if (used[cand[0]]) continue;
-        used[cand[0]] = 1; var cs = segs[cand[0]];
+        var cs = segs[cand[0]]; if (!sameTool(cs)) continue;
+        used[cand[0]] = 1;
+        addTool(toolOf(cs), Math.hypot(cs[2] - cs[0], cs[3] - cs[1]));
         if (cand[1] === 0) path.push([cs[2], cs[3]]); else path.push([cs[0], cs[1]]);
         grown = true; break;
       }
@@ -33,11 +51,18 @@ export function chainSegments(segs) {
         var head = path[0], hst = adj.get(ptKey(head[0], head[1])) || [];
         for (var k2 = 0; k2 < hst.length; k2++) {
           var c2 = hst[k2]; if (used[c2[0]]) continue;
-          used[c2[0]] = 1; var cs2 = segs[c2[0]];
+          var cs2 = segs[c2[0]]; if (!sameTool(cs2)) continue;
+          used[c2[0]] = 1;
+          addTool(toolOf(cs2), Math.hypot(cs2[2] - cs2[0], cs2[3] - cs2[1]));
           if (c2[1] === 0) path.unshift([cs2[2], cs2[3]]); else path.unshift([cs2[0], cs2[1]]);
           grown = true; break;
         }
       }
+    }
+    if (toolLen.size) {
+      var bestTool = null, bestLen = -1;
+      toolLen.forEach(function (len, t) { if (len > bestLen) { bestLen = len; bestTool = t; } });
+      path.tool = bestTool;
     }
     paths.push(path);
   }
@@ -57,6 +82,7 @@ export function mergeCollinear(path) {
     out.push(b);
   }
   out.push(path[path.length - 1]);
+  if (path.tool != null) out.tool = path.tool;
   return out;
 }
 export function rdp(points, tol) {
@@ -76,6 +102,7 @@ export function rdp(points, tol) {
     if (maxD > tol && maxI > 0) { keep[maxI] = 1; stack.push([ab[0], maxI]); stack.push([maxI, ab[1]]); }
   }
   var out = []; for (i = 0; i < points.length; i++) if (keep[i]) out.push(points[i]);
+  if (points.tool != null) out.tool = points.tool;
   return out;
 }
 export function distPtSeg(px, py, s) {
@@ -94,12 +121,17 @@ export function cleanupGroup(segsIn) {
   var segs = [];
   segsIn.forEach(function (sg) {
     var a = weldPt(sg[0], sg[1]), b = weldPt(sg[2], sg[3]);
-    if (a !== b) segs.push([a[0], a[1], b[0], b[1]]);
+    if (a !== b) {
+      var out = [a[0], a[1], b[0], b[1]];
+      if (sg.length > 4) out.push(sg[4]);
+      segs.push(out);
+    }
   });
   var seen = new Set(), ded = [];
   segs.forEach(function (sg) {
     var k1 = ptKey(sg[0], sg[1]), k2 = ptKey(sg[2], sg[3]);
-    var k = k1 < k2 ? k1 + "|" + k2 : k2 + "|" + k1;
+    // Same geometry in two different tools is two strokes, not a dup.
+    var k = (sg.length > 4 ? sg[4] : "") + "|" + (k1 < k2 ? k1 + "|" + k2 : k2 + "|" + k1);
     if (!seen.has(k)) { seen.add(k); ded.push(sg); }
   });
   segs = ded;
@@ -107,9 +139,10 @@ export function cleanupGroup(segsIn) {
   var split = [];
   paths.forEach(function (p) {
     var cur = [p[0]];
+    if (p.tool != null) cur.tool = p.tool;
     for (var i = 1; i < p.length; i++) {
       if (Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) >= MIN_SEG) { cur.push(p[i]); }
-      else { if (cur.length > 1) split.push(cur); cur = [p[i]]; }
+      else { if (cur.length > 1) split.push(cur); cur = [p[i]]; if (p.tool != null) cur.tool = p.tool; }
     }
     if (cur.length > 1) split.push(cur);
   });
@@ -127,7 +160,7 @@ export function cleanupGroup(segsIn) {
      are deduped with a mark array instead of a Set, and sampling stops as
      soon as the coverage verdict (covered/NS >= 0.7) is decided. */
   var flat = [], i;
-  paths.forEach(function (p) { for (var j = 1; j < p.length; j++) flat.push([p[j - 1][0], p[j - 1][1], p[j][0], p[j][1]]); });
+  paths.forEach(function (p) { for (var j = 1; j < p.length; j++) { var fs = [p[j - 1][0], p[j - 1][1], p[j][0], p[j][1]]; if (p.tool != null) fs.push(p.tool); flat.push(fs); } });
   var lens = new Float64Array(flat.length);
   for (i = 0; i < flat.length; i++) lens[i] = Math.hypot(flat[i][2] - flat[i][0], flat[i][3] - flat[i][1]);
   var order = new Int32Array(flat.length);
@@ -135,7 +168,7 @@ export function cleanupGroup(segsIn) {
   order = Array.prototype.slice.call(order).sort(function (a, b) { return lens[b] - lens[a]; });
   var md = MERGE_DIST, cell = Math.max(md, 0.05);
   var grid = new Map(), kept = [];
-  var keptDX = [], keptDY = [], keptL = [];
+  var keptDX = [], keptDY = [], keptL = [], keptTool = [];
   var keptX0 = [], keptX1 = [], keptY0 = [], keptY1 = []; // fine cell rect per kept segment
   var mark = new Int32Array(1024), markGen = 0;
   var NS = 5, NEED = Math.ceil(0.7 * NS); // covered >= NEED  <=>  covered/NS >= 0.7
@@ -168,6 +201,9 @@ export function cleanupGroup(segsIn) {
         for (var ci = 0; ci < cand.length; ci++) {
           var kj = cand[ci], kL = keptL[kj];
           if (kL < 1e-9) continue;
+          // A stroke only covers another stroke in the same tool: same
+          // geometry in a different pen is a second stroke, not a dup.
+          if ((sg.length > 4 ? sg[4] : null) !== keptTool[kj]) continue;
           if (Math.abs((dirx * keptDX[kj] + diry * keptDY[kj]) / (L * kL)) < 0.85) continue;
           if (distPtSeg(px, py, kept[kj]) < md) { hit = true; break; }
         }
@@ -177,6 +213,7 @@ export function cleanupGroup(segsIn) {
     if (covered / NS >= 0.7) continue;
     var idx = kept.length; kept.push(sg);
     keptDX.push(dirx); keptDY.push(diry); keptL.push(L);
+    keptTool.push(sg.length > 4 ? sg[4] : null);
     keptX0.push(fx0); keptX1.push(fx1); keptY0.push(fy0); keptY1.push(fy1);
     if (mark.length < kept.length) { var nm = new Int32Array(Math.max(1024, kept.length * 2)); nm.set(mark); mark = nm; }
     var hx0 = Math.floor(fx0 / 16), hx1 = Math.floor(fx1 / 16);
